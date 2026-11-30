@@ -1,7 +1,5 @@
 # Solvamath
 
-<p align="center"><img src="assets/logo.svg?v=2" width="760" alt="Solvamath logo"></p>
-
 A full-featured terminal math puzzle game built with **Python** and **Textual**.
 Seven puzzle families, four run modes, four difficulties, a timer, streaks,
 hints, achievements and a persistent local record — all in a fast TUI.
