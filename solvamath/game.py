@@ -18,6 +18,7 @@ KIND_BONUS = {
     "prime": 0.95,
     "target": 1.6,
 }
+ZEN_LIVES = 999
 
 
 class Game:
@@ -39,7 +40,7 @@ class Game:
         self.attempts = 0
         self.streak = 0
         self.best_streak = 0
-        self.lives = 999 if self.mode.key == "zen" else min(self.mode.lives, self.difficulty.lives)
+        self.lives = ZEN_LIVES if self.mode.key == "zen" else min(self.mode.lives, self.difficulty.lives)
         self.max_lives = self.lives
         self.round_no = 1
         self.time_left = self.difficulty.time_limit if self.mode.timed else 0
