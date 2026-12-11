@@ -16,12 +16,6 @@ hints, achievements and a persistent local record — all in a fast TUI.
 
 ![Solvamath menu](docs/menu.png)
 
-<!-- screenshots -->
-
-## Screenshots
-
-![Solvamath docs (live site)](docs/screenshot-web.png)
-
 ## Install
 
 ```bash
