@@ -5,7 +5,7 @@ description = "A feature-packed terminal math puzzle game built with Python + Te
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = ["textual>=1.0"]
-license = {text = "MIT"}
+license = "MIT"
 authors = [{name = "Mark44928"}]
 keywords = ["math", "puzzle", "game", "terminal", "textual", "tui"]
 classifiers = [
