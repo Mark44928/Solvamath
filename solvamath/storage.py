@@ -11,12 +11,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .models import DIFFICULTIES, MODES
+from .theme import THEME_ORDER
 
 if TYPE_CHECKING:
     from .game import Game
 
 MAX_SCORES = 20
-THEME_KEYS = ("greenit", "bluney", "yellen", "nord", "dracula", "gruvbox", "catppuccin", "tokyonight", "mono")
+# Single source of truth: storage must never reject a theme the app offers.
+THEME_KEYS = THEME_ORDER
 
 
 def default_data_dir() -> Path:
@@ -49,6 +51,10 @@ class ScoreEntry:
     attempts: int
     best_streak: int
     date: str
+    # Monotonic record number: dates only have day resolution, and the score
+    # list is kept in score order, so seq is what lets "recent form" recover
+    # the chronological order of several runs played on the same day.
+    seq: int = 0
 
 
 @dataclass(slots=True)
@@ -108,6 +114,7 @@ class Store:
                         attempts=self._count(item.get("attempts")),
                         best_streak=self._count(item.get("best_streak")),
                         date=str(item.get("date", ""))[:10],
+                        seq=self._count(item.get("seq")),
                     )
                 except (TypeError, ValueError):
                     continue
@@ -144,6 +151,9 @@ class Store:
             default=0,
         )
         new_best = game.score > previous
+        # Never reuse a seq, even when old high-seq entries were truncated:
+        # seed from the run counter and the highest seq still on disk.
+        next_seq = max(self.profile.runs, max((entry.seq for entry in self.scores), default=0)) + 1
         entry = ScoreEntry(
             score=game.score,
             mode=game.mode.key,
@@ -152,6 +162,7 @@ class Store:
             attempts=game.attempts,
             best_streak=game.best_streak,
             date=date.today().isoformat(),
+            seq=next_seq,
         )
         self.scores.append(entry)
         self.scores.sort(key=lambda item: item.score, reverse=True)

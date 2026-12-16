@@ -1,18 +1,14 @@
 # Solvamath
 
 [![CI](https://github.com/Mark44928/Solvamath/actions/workflows/ci.yml/badge.svg)](https://github.com/Mark44928/Solvamath/actions/workflows/ci.yml)
-[![Pages](https://github.com/Mark44928/Solvamath/actions/workflows/pages.yml/badge.svg)](https://github.com/Mark44928/Solvamath/actions/workflows/pages.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-
-A full-featured terminal math puzzle game built with **Python** and **Textual**.
-Seven puzzle families, four run modes, four difficulties, a timer, streaks,
-hints, achievements and a persistent local record — all in a fast TUI.
-
-[![CI](https://github.com/Mark44928/Solvamath/actions/workflows/ci.yml/badge.svg)](https://github.com/Mark44928/Solvamath/actions/workflows/ci.yml)
 [![Pages](https://img.shields.io/badge/site-GitHub%20Pages-7DBBFF)](https://mark44928.github.io/Solvamath/)
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![Textual](https://img.shields.io/badge/Textual-1.0%2B-5e5ce6)
-![License](https://img.shields.io/badge/license-MIT-green)
+![License: MIT](https://img.shields.io/badge/license-MIT-green)
+
+A full-featured terminal math puzzle game built with **Python** and **Textual**.
+Eight puzzle families, four run modes, four difficulties, a timer, streaks,
+hints, achievements and a persistent local record — all in a fast TUI.
 
 ![Solvamath menu](docs/menu.png)
 
@@ -67,6 +63,7 @@ puzzle mix, time limit and scoring. Themes: **Greenit**, **Bluney**, **Yellen**,
 - **Operators** — fill the gaps in a left-to-right expression.
 - **Sequence** — continue an arithmetic, geometric or square sequence.
 - **True or false** — check an arithmetic statement.
+- **Percent** — take a percentage of a number (Normal and Hard).
 - **Prime step** — find the next prime.
 - **Make 24** — use all four numbers exactly once to reach 24.
 
@@ -79,8 +76,15 @@ Correct answers earn difficulty points and a time bonus. Streaks multiply the
 reward up to **×5**. A hint halves that puzzle's reward. A wrong answer or a
 timeout costs one life and resets the streak.
 
-The menu keeps your best score, solved count and active theme. The Stats screen
-shows an accuracy bar, recent-form sparkline, mode split, top scores and achievement badges. Data is stored
+In timed modes the game bar shows the seconds left as text (not colour alone)
+and turns red in the last quarter of the round. Correct answers report how
+many seconds they took, and streak milestones (3, 5, 10) earn praise in the
+feedback line; the status line grows a flame per streak answer.
+
+The menu keeps your best score, solved count and active theme. The results
+screen grades the run, breaks it down by puzzle family and lists earned
+badges. The Stats screen shows an accuracy bar, recent-form sparkline, mode
+split, top scores and achievement badges. Data is stored
 atomically in `~/.local/share/solvamath/state.json` (or under `$XDG_DATA_HOME`
 when set).
 
@@ -108,6 +112,7 @@ solvamath --theme bluney      # launch with a theme
 solvamath --stats             # print stats and exit
 solvamath --seed 1234         # deterministic puzzle sequence for testing
 solvamath --repl              # practice puzzles in a terminal REPL
+solvamath --list-themes       # print available themes and exit
 ```
 
 ## Development
@@ -116,7 +121,7 @@ solvamath --repl              # practice puzzles in a terminal REPL
 make check
 ```
 
-Runs Ruff, the full 19-test suite, the CLI version check and a headless stats
+Runs Ruff, the full test suite, the CLI version check and a headless stats
 smoke test. The game core has no Textual imports and is tested separately.
 
 ## Screenshots

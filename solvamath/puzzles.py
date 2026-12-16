@@ -135,6 +135,20 @@ def _missing_number(rng: random.Random) -> Puzzle:
     return Puzzle("missing_number", "Find the missing number", prompt, str(b), why, f"answer = {b}")
 
 
+def _operators_puzzle(numbers: list[int], operators: list[str], value: float) -> Puzzle:
+    expression = " ".join(
+        [str(numbers[0])] + [f"{op} {number}" for op, number in zip(operators, numbers[1:], strict=False)]
+    )
+    return Puzzle(
+        "operators",
+        "Fill the operators",
+        " ? ".join(map(str, numbers)) + f" = {int(value)}  ·  left to right",
+        "".join(operators),
+        f"Start with {operators[0]}; use only + - * / once per gap.",
+        expression + f" = {int(value)}",
+    )
+
+
 def _operators(rng: random.Random) -> Puzzle:
     for _ in range(50):
         count = rng.choice((2, 3))
@@ -155,18 +169,13 @@ def _operators(rng: random.Random) -> Puzzle:
                     break
                 value /= number
         if ok and value.is_integer() and 0 <= value <= 100:
-            expression = " ".join(
-                [str(numbers[0])] + [f"{op} {number}" for op, number in zip(operators, numbers[1:], strict=False)]
-            )
-            return Puzzle(
-                "operators",
-                "Fill the operators",
-                " ? ".join(map(str, numbers)) + f" = {int(value)}  ·  left to right",
-                "".join(operators),
-                f"Start with {operators[0]}; use only + - * / once per gap.",
-                expression + f" = {int(value)}",
-            )
-    return _missing_number(rng)
+            return _operators_puzzle(numbers, operators, value)
+    # Guaranteed-valid fallback: additions of 1..9 operands always evaluate
+    # to an integer within the 0..100 window, so the puzzle stays in the
+    # operators family instead of silently switching to another one.
+    count = rng.choice((2, 3))
+    numbers = [rng.randint(1, 9) for _ in range(count + 1)]
+    return _operators_puzzle(numbers, ["+"] * count, float(sum(numbers)))
 
 
 def _sequence(rng: random.Random) -> Puzzle:
@@ -213,6 +222,21 @@ def _true_false(rng: random.Random) -> Puzzle:
     )
 
 
+def _percent(rng: random.Random) -> Puzzle:
+    # Base is a multiple of 20, so every supported percent yields an integer.
+    percent = rng.choice((10, 20, 25, 50, 75))
+    base = 20 * rng.randint(2, 12)
+    answer = percent * base // 100
+    return Puzzle(
+        "percent",
+        "Percent of a number",
+        f"What is {percent}% of {base}?",
+        str(answer),
+        "Write the percent as a fraction of 100, then multiply.",
+        f"{percent}% of {base} = {answer}",
+    )
+
+
 def _prime(rng: random.Random) -> Puzzle:
     base = rng.choice(PRIMES)
     answer = _next_prime(base)
@@ -246,6 +270,7 @@ GENERATORS = {
     "operators": _operators,
     "sequence": _sequence,
     "true_false": _true_false,
+    "percent": _percent,
     "prime": _prime,
     "target": _target,
 }
@@ -266,30 +291,42 @@ def check_answer(puzzle: Puzzle, raw: str) -> bool:
         if numbers != tuple(sorted(puzzle.numbers)):
             return False
         try:
-            return abs(safe_eval_expression(answer.replace("×", "*").replace("÷", "/")) - 24) < 1e-9
+            # Normalize the unicode operators/minus the default branch also
+            # accepts (the true_false prompt shows U+2212, so players copy it).
+            expression = (
+                answer.replace("×", "*").replace("÷", "/").replace("−", "-")
+            )
+            return abs(safe_eval_expression(expression) - 24) < 1e-9
         except ValueError:
             return False
     if puzzle.kind == "operators":
-        return answer.replace(" ", "").replace("×", "*").replace("÷", "/") == puzzle.answer
+        normalized = (
+            answer.replace(" ", "")
+            .replace("×", "*")
+            .replace("÷", "/")
+            .replace("−", "-")
+        )
+        return normalized == puzzle.answer
     if puzzle.kind == "true_false":
         return (answer in {"y", "yes", "true", "1"}) if puzzle.answer == "yes" else (
             answer in {"n", "no", "false", "0"}
         )
-    # Every numeric puzzle prints a human-readable solution ("x = 10",
-    # "next = 36", "answer = 36", "41 is the first prime after 37.") whose
-    # value is the bare answer. Accept that form too — before this only the
-    # bare number was accepted, so typing the solution exactly as shown was
-    # rejected. The answer is the FIRST number in the solution for "prime"
-    # ("41 is the first prime after 37.") and the LAST one everywhere else,
-    # so match either end.
+    # Bare number, or the puzzle's own human-readable solution typed
+    # verbatim ("x = 10", "next = 36", "41 is the first prime after 37.").
+    # Anything else carrying extra numbers must fail: matching the first or
+    # last number anywhere in the input let "999 5" (or "37 41" on prime)
+    # spray past the check without knowing the answer.
+    def _norm(text: str) -> str:
+        return " ".join(
+            text.lower().replace("×", "*").replace("÷", "/").replace("−", "-").rstrip(".").split()
+        )
+
+    if _norm(answer) == _norm(puzzle.solution):
+        return True
     nums = re.findall(r"-?\d+(?:\.\d+)?", answer)
-    if nums:
-        try:
-            want = float(puzzle.answer)
-            return float(nums[0]) == want or float(nums[-1]) == want
-        except ValueError:
-            return False
+    if len(nums) != 1:
+        return False
     try:
-        return float(answer) == float(puzzle.answer)
+        return float(nums[0]) == float(puzzle.answer)
     except ValueError:
         return False

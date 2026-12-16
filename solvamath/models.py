@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from datetime import date
+from dataclasses import dataclass
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,11 +23,11 @@ DIFFICULTIES = {
     ),
     "normal": Difficulty(
         "normal", "Normal", 45, 10, 3, 120,
-        ("equation", "missing_number", "sequence", "true_false", "operators", "prime"),
+        ("equation", "missing_number", "sequence", "true_false", "operators", "percent", "prime"),
     ),
     "hard": Difficulty(
         "hard", "Hard", 35, 10, 3, 170,
-        ("equation", "operators", "sequence", "target", "prime"),
+        ("equation", "operators", "sequence", "target", "percent", "prime"),
     ),
     "expert": Difficulty(
         "expert", "Expert", 25, 12, 2, 240,
@@ -80,22 +79,3 @@ class Outcome:
     score: int
     streak: int
     lives: int
-
-
-@dataclass(slots=True)
-class RunState:
-    mode_key: str
-    difficulty_key: str
-    seed: int
-    score: int = 0
-    solved: int = 0
-    attempts: int = 0
-    streak: int = 0
-    best_streak: int = 0
-    lives: int = 3
-    round_no: int = 1
-    time_left: int = 0
-    hint_used: bool = False
-    awaiting_next: bool = False
-    finished: bool = False
-    started: str = field(default_factory=lambda: date.today().isoformat())

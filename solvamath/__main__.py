@@ -86,7 +86,9 @@ def run_repl(store: Store) -> int:
             print(f"hint: {puzzle.hint}")
             continue
         if command == "skip":
-            print(f"answer: {puzzle.answer}")
+            # Make 24 puzzles keep the expression in .solution (their .answer
+            # is empty), so fall back to it instead of printing a blank.
+            print(f"answer: {puzzle.answer or puzzle.solution}")
             puzzle = make_puzzle(rng, difficulty)
             _show_puzzle(puzzle, difficulty)
             continue

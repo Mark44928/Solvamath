@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from solvamath.achievements import achievements_for
@@ -39,3 +40,62 @@ def test_achievements_unlock_from_profile() -> None:
     ]
     keys = {badge.key for badge in achievements_for(store.profile, store.scores)}
     assert {"first-steps", "ten-club", "hot-streak", "unstoppable", "perfect", "target-tamer", "grandmaster"} <= keys
+
+
+def test_store_survives_corrupt_state_files(tmp_path: Path) -> None:
+    path = tmp_path / "state.json"
+    # Truncated JSON, as a crashed write would leave.
+    path.write_text('{"profile": {"runs": 3', encoding="utf-8")
+    store = Store(path)
+    assert store.profile.runs == 0
+    # Wrong top-level type.
+    path.write_text("[1, 2, 3]", encoding="utf-8")
+    store = Store(path)
+    assert store.scores == [] and store.profile.runs == 0
+    # Wrong-typed values, NaN/Infinity numbers, junk score entries.
+    path.write_text(
+        json.dumps({
+            "settings": {"difficulty": 42, "theme": None},
+            "profile": {
+                "runs": "many", "solved": -5,
+                "best_score": float("nan"), "best_streak": float("inf"),
+                "kinds": {"target": "9"},
+            },
+            "scores": [
+                {"score": "abc", "mode": "nonsense", "difficulty": "normal",
+                 "solved": 1, "attempts": 1, "best_streak": 0, "date": "2026-01-01"},
+                {"score": 50, "mode": "zen", "difficulty": "easy",
+                 "solved": 2, "attempts": 2, "best_streak": 1, "date": "2026-01-02"},
+                "not-a-dict",
+                42,
+            ],
+        }),
+        encoding="utf-8",
+    )
+    store = Store(path)
+    assert store.settings == Settings("normal", "greenit")
+    assert store.profile.runs == 0          # "many" -> 0
+    assert store.profile.solved == 0        # -5 clamped to 0
+    assert store.profile.best_score == 0    # NaN -> 0
+    assert store.profile.best_streak == 0   # Infinity -> 0
+    assert store.profile.kinds == {"target": 9}
+    assert [entry.mode for entry in store.scores] == ["zen"]
+    # The store is still fully usable afterwards.
+    game = Game("campaign", "normal", seed=3)
+    store.record_run(game)
+    assert store.profile.runs == 1
+
+
+def test_record_run_assigns_monotonic_seq(tmp_path: Path) -> None:
+    store = Store(tmp_path / "state.json")
+    for seed in (1, 2, 3):
+        store.record_run(Game("campaign", "normal", seed=seed))
+    assert sorted(entry.seq for entry in store.scores) == [1, 2, 3]
+    loaded = Store(tmp_path / "state.json")
+    assert sorted(entry.seq for entry in loaded.scores) == [1, 2, 3]
+
+
+def test_storage_theme_keys_match_theme_order() -> None:
+    from solvamath.storage import THEME_KEYS
+    from solvamath.theme import THEME_ORDER
+    assert THEME_KEYS == THEME_ORDER

@@ -12,22 +12,32 @@ from textual.widgets import Button, DataTable, Input, ProgressBar, Static
 
 from .achievements import achievements_for
 from .game import Game
-from .models import DIFFICULTIES, Outcome
-from .summary import accuracy_percent, mode_counts, recent_scores, sparkline
+from .models import DIFFICULTIES, DIFFICULTY_ORDER, Outcome
+from .summary import accuracy_percent, kind_breakdown, mode_counts, recent_scores, sparkline
+
+# Below this terminal width the app switches to the single-column .narrow
+# layout in styles.tcss (grids stack, action buttons go vertical).
+NARROW_WIDTH = 64
 
 LOGO = (
     "  █▀ █▀█ █░░ █░█ █▀█ █▀▄▀█ █▀█ ▀█▀ █░█\n"
     "  ▄█ █▄█ █▄▄ ▀▄▀ █▀█ █░▀░█ █▀█ ░█░ █▀█"
 )
+# The Make 24 example must itself evaluate to 24: players copy it straight
+# into the answer box. (6+6)*(8/4) = 12*2 = 24, using the (4,6,6,8) set.
 PLACEHOLDERS = {
     "operators": "operators, e.g. +*",
     "true_false": "y or n",
-    "target": "expression, e.g. (6+6)*(8-4)",
+    "target": "expression, e.g. (6+6)*(8/4)",
 }
 
 
 class ThemedScreen(Screen):
     def paint_palette(self) -> None:
+        # The app toggles the "narrow" class on resize, but the class does not
+        # survive a screen switch: every freshly mounted screen must adopt it,
+        # or a narrow terminal silently loses the stacked layout mid-run.
+        self.set_class(self.app.size.width < NARROW_WIDTH, "narrow")
         palette = self.app.palette
         self.styles.background = palette.bg
         for button in self.query(Button):
@@ -90,7 +100,7 @@ class MenuScreen(ThemedScreen):
                 Vertical(
                     Button("CAMPAIGN · three lives", id="start-campaign", classes="mode"),
                     Button("DAILY · shared seed", id="start-daily", classes="mode"),
-                    Button("ENDLESS · one life run", id="start-endless", classes="mode"),
+                    Button("ENDLESS · three lives", id="start-endless", classes="mode"),
                     Button("ZEN · no timer", id="start-zen", classes="mode"),
                     id="mode-grid",
                 ),
@@ -135,9 +145,11 @@ class MenuScreen(ThemedScreen):
         self.app.start_game(mode)
 
     def action_cycle_difficulty(self) -> None:
-        order = ("easy", "normal", "hard", "expert")
+        # Single source of truth: models.DIFFICULTY_ORDER. A local copy would
+        # crash with ValueError on order.index() as soon as a difficulty is
+        # added to DIFFICULTIES but not to this screen.
         current = self.app.store.settings.difficulty
-        next_key = order[(order.index(current) + 1) % len(order)]
+        next_key = DIFFICULTY_ORDER[(DIFFICULTY_ORDER.index(current) + 1) % len(DIFFICULTY_ORDER)]
         self.app.set_difficulty(next_key)
         self.app.switch_screen(MenuScreen())
 
@@ -185,13 +197,18 @@ class GameScreen(ThemedScreen):
         super().__init__()
         self.game = game
         self._waiting = False
+        self._pending_timer = None
 
     def compose(self) -> ComposeResult:
         yield VerticalScroll(
             Vertical(
                 Static(id="game-title"),
                 Static(id="status-line"),
-                ProgressBar(total=100, show_eta=False, show_percentage=False, id="timer"),
+                Horizontal(
+                    ProgressBar(total=100, show_eta=False, show_percentage=False, id="timer"),
+                    Static(id="timer-label"),
+                    id="timer-row",
+                ),
                 Vertical(
                     Static(id="puzzle-kind"),
                     Static(id="puzzle-prompt"),
@@ -220,7 +237,7 @@ class GameScreen(ThemedScreen):
         if self.game.mode.timed:
             self.set_interval(1.0, self._tick)
         else:
-            self.query_one("#timer", ProgressBar).display = False
+            self.query_one("#timer-row", Horizontal).display = False
         self.query_one("#answer", Input).focus()
 
     def _refresh_view(self) -> None:
@@ -235,7 +252,9 @@ class GameScreen(ThemedScreen):
         status.append(f"ROUND {game.round_no}/{game.round_limit}  ", style=palette.muted)
         status.append(f"LIVES {lives}  ", style=palette.error if game.lives <= 1 else palette.success)
         status.append(f"SCORE {game.score}  ", style=palette.gold)
-        status.append(f"STREAK {game.streak}", style=palette.accent2)
+        # Non-colour streak cue: flames grow with the streak (up to the x5 cap).
+        flames = "▲" * min(5, game.streak) if game.streak else ""
+        status.append(f"STREAK {game.streak}{(' ' + flames) if flames else ''}", style=palette.accent2)
         self.query_one("#status-line", Static).update(status)
         kind = Text(game.puzzle.title.upper(), style=f"bold {palette.accent2}")
         self.query_one("#puzzle-kind", Static).update(kind)
@@ -245,12 +264,17 @@ class GameScreen(ThemedScreen):
         answer = self.query_one("#answer", Input)
         answer.placeholder = PLACEHOLDERS.get(game.puzzle.kind, "answer")
         timer = self.query_one("#timer", ProgressBar)
+        timer_label = self.query_one("#timer-label", Static)
         if game.mode.timed:
             timer.display = True
             timer.update(progress=int(game.time_ratio * 100))
-            self.query_one("#timer", ProgressBar).styles.color = (
-                palette.error if game.time_ratio < 0.25 else palette.accent
-            )
+            # Seconds-left text beside the bar: the countdown stays readable
+            # when colour alone cannot carry it (and in mono themes).
+            timer_label.display = True
+            timer_label.update(f"{game.time_left}s")
+            critical = game.time_ratio < 0.25
+            timer.styles.color = palette.error if critical else palette.accent
+            timer_label.styles.color = palette.error if critical else palette.muted
 
     def _tick(self) -> None:
         if self._waiting:
@@ -312,11 +336,23 @@ class GameScreen(ThemedScreen):
         self._refresh_view()
         if outcome.finished:
             new_best = self.app.store.record_run(self.game)
-            self.set_timer(1.3, lambda: self.app.switch_screen(ResultsScreen(self.game, new_best)))
+            self._pending_timer = self.set_timer(
+                1.3, lambda: self.app.switch_screen(ResultsScreen(self.game, new_best)), name="resolve-pending"
+            )
         else:
-            self.set_timer(1.0, self._advance)
+            self._pending_timer = self.set_timer(1.0, self._advance, name="resolve-pending")
+
+    def on_unmount(self) -> None:
+        # ESC-to-menu during the resolve pause: stop the pending timer so it
+        # cannot hijack the menu 1s later (advance the game / push results).
+        if self._pending_timer is not None:
+            self._pending_timer.stop()
+            self._pending_timer = None
 
     def _advance(self) -> None:
+        self._pending_timer = None
+        if not self.is_mounted:
+            return
         if not self.game.advance():
             return
         self._waiting = False
@@ -370,6 +406,13 @@ class ResultsScreen(ThemedScreen):
                         style=palette.success if self.new_best else palette.muted,
                     ),
                     id="result-detail",
+                ),
+                Static(
+                    Text(
+                        "BY KIND  " + kind_breakdown(self.game.solved_kinds),
+                        style=palette.muted,
+                    ),
+                    id="result-kinds",
                 ),
                 Static(Text("BADGES · " + ach_text, style=palette.gold), id="achievements"),
                 Horizontal(
@@ -481,13 +524,15 @@ class HelpScreen(ThemedScreen):
             "Operators · fill the gaps, evaluated left to right\n"
             "Sequence · continue the pattern\n"
             "True or false · type y or n\n"
+            "Percent · take a percentage of a number\n"
             "Prime step · name the next prime\n"
             "Make 24 · use all four numbers exactly once\n\n",
             style=palette.text,
         )
         body.append("SCORING\n", style=f"bold {palette.accent}")
         body.append(
-            "Answer quickly for a time bonus. Streaks multiply by up to 5×.\n"
+            "Answer quickly for a time bonus; timed runs report your seconds.\n"
+            "Streaks multiply by up to 5× and milestone streaks earn praise.\n"
             "A hint halves that puzzle's reward. A wrong answer or timeout costs one life.\n"
             "Zen has no timer and no death; Daily is seeded by today's date.\n\n",
             style=palette.muted,

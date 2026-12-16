@@ -8,6 +8,7 @@ from solvamath.game import Game
 from solvamath.models import DIFFICULTY_ORDER, Puzzle
 from solvamath.puzzles import (
     TARGET_SETS,
+    _operators,
     check_answer,
     daily_seed,
     make_puzzle,
@@ -120,3 +121,135 @@ def test_run_finishes_after_round_limit() -> None:
         if not result.finished:
             game.advance()
     assert game.finished
+
+
+def test_prime_check_rejects_base_prime_with_answer() -> None:
+    # Prime solutions name the answer first ("41 is the first prime after
+    # 37."), so typing the base prime together with the answer must not pass.
+    puzzle = Puzzle(
+        "prime",
+        "Prime step",
+        "What is the next prime after 37?",
+        "41",
+        "Try the next odd numbers and test divisibility.",
+        "41 is the first prime after 37.",
+    )
+    assert check_answer(puzzle, "41")
+    assert check_answer(puzzle, puzzle.solution)
+    assert not check_answer(puzzle, "37")
+    assert not check_answer(puzzle, "37 41")
+
+
+def test_operators_fallback_stays_in_operators_family() -> None:
+    # An rng whose draws always fail the integral-range check must still get
+    # an operators puzzle: the old fallback silently returned a
+    # missing_number puzzle, changing the family mid-run.
+    class AlwaysFractions:
+        def __init__(self) -> None:
+            self._cycle = iter([5, 2, 9, 4, 7, 3] * 60)
+
+        def choice(self, seq):
+            return 2 if isinstance(seq, tuple) else "/"
+
+        def randint(self, _low: int, _high: int) -> int:
+            return next(self._cycle)
+
+    puzzle = _operators(AlwaysFractions())
+    assert puzzle.kind == "operators"
+    assert puzzle.answer == "++"
+    assert check_answer(puzzle, puzzle.answer)
+    assert check_answer(puzzle, " + + ")
+
+
+def test_percent_puzzles_are_deterministic_and_checkable() -> None:
+    first = [make_puzzle(random.Random(4242), "normal") for _ in range(40)]
+    second = [make_puzzle(random.Random(4242), "normal") for _ in range(40)]
+    assert first == second
+    rng = random.Random(77)
+    seen = 0
+    for _ in range(300):
+        puzzle = make_puzzle(rng, "normal")
+        if puzzle.kind != "percent":
+            continue
+        seen += 1
+        head, _, tail = puzzle.prompt.partition("% of ")
+        percent = int(head.rsplit(" ", 1)[-1])
+        base = int(tail.rstrip("?"))
+        assert int(puzzle.answer) == percent * base // 100
+        assert check_answer(puzzle, puzzle.answer)
+        assert check_answer(puzzle, puzzle.solution)
+        assert not check_answer(puzzle, "0")
+    assert seen > 0
+
+
+def test_timed_feedback_reports_elapsed_and_streak_praise() -> None:
+    game = Game("campaign", "easy", seed=13)
+    result = game.submit(game.puzzle.answer)
+    assert result.correct
+    assert result.message.startswith("Correct in ")
+    assert game.streak == 1
+    for _ in range(2):
+        game.advance()
+        result = game.submit(game.puzzle.answer)
+        assert result.correct
+    assert game.streak == 3
+    assert result.message.startswith("Three in a row!")
+
+
+def test_zen_feedback_omits_elapsed_time() -> None:
+    game = Game("zen", "normal", seed=22)
+    result = game.submit(game.puzzle.answer)
+    assert result.correct
+    assert result.message == f"Correct. +{result.points} points."
+
+
+def test_numeric_answer_spray_rejected_and_solution_form_accepted() -> None:
+    # Regression: matching first/last number anywhere let "999 5" pass.
+    puzzle = Puzzle("equation", "Solve for x", "2x + 0 = 10", "5", "h", "x = 5")
+    assert check_answer(puzzle, "5")
+    assert check_answer(puzzle, "x = 5")
+    assert not check_answer(puzzle, "999 5")
+    assert not check_answer(puzzle, "5 999")
+    assert not check_answer(puzzle, "x = 5 or 6")
+    prime = Puzzle(
+        "prime", "Prime step", "What is the next prime after 37?", "41", "h",
+        "41 is the first prime after 37.",
+    )
+    assert check_answer(prime, "41 is the first prime after 37.")
+    assert not check_answer(prime, "37 41")
+
+
+def test_hint_charged_once_per_puzzle() -> None:
+    game = Game("campaign", "easy", seed=11)
+    game.score = 100
+    game.use_hint()
+    assert game.score == 100 - max(5, game.difficulty.points // 4)
+    game.use_hint()
+    assert game.score == 100 - max(5, game.difficulty.points // 4)
+
+
+def test_streak_praise_hits_exactly_3_5_10() -> None:
+    # Milestone boundaries: praise fires on 3, 5 and 10 and nowhere else.
+    game = Game("endless", "easy", seed=5)
+    messages: dict[int, str] = {}
+    for _ in range(11):
+        result = game.submit(game.puzzle.answer)
+        assert result.correct
+        messages[game.streak] = result.message
+        if not result.finished:
+            game.advance()
+    assert messages[3].startswith("Three in a row!")
+    assert messages[5].startswith("Five in a row, on fire!")
+    assert messages[10].startswith("Ten in a row, unstoppable!")
+    for streak in (1, 2, 4, 6, 11):
+        assert messages[streak].startswith("Correct in "), streak
+
+
+def test_answers_accept_unicode_minus() -> None:
+    # The default branch normalises U+2212 (the true_false prompt shows it,
+    # so players copy it); target and operators must accept it too.
+    numbers, solution = (4, 6, 6, 8), "6 * 6 - 8 - 4"
+    puzzle = Puzzle("target", "Make 24", "", "", "", solution + " = 24", numbers, 24)
+    assert check_answer(puzzle, solution.replace("-", "−"))
+    operators = Puzzle("operators", "Fill the operators", "1 ? 2 ? 3 = 2", "-+", "h", "1 - 2 + 3 = 2")
+    assert check_answer(operators, "− +")

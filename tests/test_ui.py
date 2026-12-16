@@ -94,3 +94,134 @@ async def test_menu_and_game_screen_boot(tmp_path: Path) -> None:
         await pilot.press("enter")
         await pilot.pause()
         assert screen.game.attempts == 1
+
+
+async def test_timer_label_and_streak_flames(tmp_path: Path) -> None:
+    # The countdown must be readable as text (not colour alone) and the
+    # streak display grows flame glyphs with the streak.
+    app = SolvamathApp(store=Store(tmp_path / "state.json"))
+    async with app.run_test(size=(100, 30)) as pilot:
+        await pilot.pause()
+        app.start_game("campaign")
+        await pilot.pause()
+        await pilot.pause()
+        screen = app.screen
+        assert isinstance(screen, GameScreen)
+        label = screen.query_one("#timer-label")
+        assert str(label.renderable) == f"{screen.game.time_left}s"
+        screen.query_one("#answer").value = screen.game.puzzle.answer
+        await pilot.press("enter")
+        await pilot.pause()
+        await pilot.pause()
+        status = str(screen.query_one("#status-line").render())
+        assert "STREAK 1" in status
+        assert "▲" in status
+
+
+async def test_zen_hides_timer_row(tmp_path: Path) -> None:
+    app = SolvamathApp(store=Store(tmp_path / "state.json"))
+    async with app.run_test(size=(100, 30)) as pilot:
+        await pilot.pause()
+        app.start_game("zen")
+        await pilot.pause()
+        await pilot.pause()
+        screen = app.screen
+        assert isinstance(screen, GameScreen)
+        assert not screen.query_one("#timer-row").display
+
+
+async def test_narrow_class_survives_screen_switch(tmp_path: Path) -> None:
+    # The "narrow" class (<64 cols) was applied only by App.on_resize to the
+    # screen mounted at resize time, so switching screens at narrow width
+    # silently dropped the single-column layout.
+    app = SolvamathApp(store=Store(tmp_path / "state.json"))
+    async with app.run_test(size=(50, 24)) as pilot:
+        await pilot.pause()
+        assert isinstance(app.screen, MenuScreen)
+        assert app.screen.has_class("narrow")
+        app.start_game("campaign")
+        await pilot.pause()
+        await pilot.pause()
+        assert isinstance(app.screen, GameScreen)
+        assert app.screen.has_class("narrow")
+
+
+async def test_timer_critical_boundary_is_strictly_below_25_percent(tmp_path: Path) -> None:
+    # The countdown turns red strictly below one quarter of the round:
+    # exactly 25% (15s of the 60s Easy limit) is still calm, 14s is critical.
+    from textual.color import Color
+
+    app = SolvamathApp(store=Store(tmp_path / "state.json"))
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        app.store.update_settings(difficulty="easy")
+        app.start_game("campaign")
+        await pilot.pause()
+        await pilot.pause()
+        screen = app.screen
+        assert isinstance(screen, GameScreen)
+        timer = screen.query_one("#timer")
+        palette = app.palette
+        screen.game.time_left = 15  # 15/60 == 25% exactly -> not critical
+        screen._refresh_view()
+        assert timer.styles.color == Color.parse(palette.accent)
+        screen.game.time_left = 14  # below 25% -> critical
+        screen._refresh_view()
+        assert timer.styles.color == Color.parse(palette.error)
+
+
+async def test_menu_cycles_through_every_difficulty(tmp_path: Path) -> None:
+    # X must walk the full DIFFICULTY_ORDER and wrap; the menu used a private
+    # copy of the order that would crash once difficulties grew.
+    from solvamath.models import DIFFICULTY_ORDER
+
+    app = SolvamathApp(store=Store(tmp_path / "state.json"))
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        start = app.store.settings.difficulty
+        order = list(DIFFICULTY_ORDER)
+        index = order.index(start)
+        expected = [order[(index + step) % len(order)] for step in range(1, len(order) + 1)]
+        seen = []
+        for _ in order:
+            await pilot.press("x")
+            await pilot.pause()
+            seen.append(app.store.settings.difficulty)
+        assert seen == expected
+
+
+def test_target_placeholder_example_really_makes_24() -> None:
+    # The Make 24 placeholder is what players copy into the box; it must be
+    # a valid expression (the old "(6+6)*(8-4)" example evaluated to 48).
+    import re
+
+    from solvamath.puzzles import TARGET_SETS, safe_eval_expression
+    from solvamath.screens import PLACEHOLDERS
+
+    example = PLACEHOLDERS["target"].split("e.g. ")[-1]
+    assert safe_eval_expression(example) == 24
+    digits = sorted(int(found) for found in re.findall(r"\d+", example))
+    assert any(digits == sorted(numbers) for numbers, _ in TARGET_SETS)
+
+
+async def test_shortcut_keys_still_type_into_answer_box(tmp_path: Path) -> None:
+    # AnswerInput refuses to consume t/x/h/k so the game bindings survive,
+    # but t/x have no game-screen binding: they must still type (answers
+    # like "true"/"false" contain them).
+    app = SolvamathApp(store=Store(tmp_path / "state.json"))
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        app.start_game("campaign")
+        await pilot.pause()
+        await pilot.pause()
+        screen = app.screen
+        assert isinstance(screen, GameScreen)
+        box = screen.query_one("#answer")
+        box.focus()
+        await pilot.pause()
+        await pilot.pause()
+        await pilot.press("t")
+        await pilot.pause()
+        await pilot.press("x")
+        await pilot.pause()
+        assert box.value == "tx"

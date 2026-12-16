@@ -15,10 +15,17 @@ KIND_BONUS = {
     "sequence": 1.05,
     "true_false": 0.8,
     "operators": 1.35,
+    "percent": 1.0,
     "prime": 0.95,
     "target": 1.6,
 }
 ZEN_LIVES = 999
+# Milestone praise folded into the outcome message on correct answers.
+PRAISE_STREAKS = {
+    3: "Three in a row!",
+    5: "Five in a row, on fire!",
+    10: "Ten in a row, unstoppable!",
+}
 
 
 class Game:
@@ -70,8 +77,10 @@ class Game:
     def use_hint(self) -> str:
         if self.finished or self.awaiting_next:
             return ""
-        self.hint_used = True
-        self.score = max(0, self.score - max(5, self.difficulty.points // 4))
+        # Charge once per puzzle: a repeat press used to deduct again.
+        if not self.hint_used:
+            self.hint_used = True
+            self.score = max(0, self.score - max(5, self.difficulty.points // 4))
         return self.puzzle.hint
 
     def submit(self, answer: str) -> Outcome:
@@ -109,6 +118,12 @@ class Game:
             points = max(10, base) * min(5, 1 + self.streak // 2)
             self.score += points
             message = f"Correct. +{points} points."
+            if self.mode.timed:
+                elapsed = self.difficulty.time_limit - self.time_left
+                message = f"Correct in {elapsed}s. +{points} points."
+            praise = PRAISE_STREAKS.get(self.streak)
+            if praise:
+                message = f"{praise} +{points} points."
         else:
             self.streak = 0
             points = 0

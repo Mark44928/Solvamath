@@ -160,10 +160,23 @@ Button:disabled {
     text-align: center;
 }
 
-#timer {
+#timer-row {
     width: 100%;
     height: 1;
     margin: 0 0 1 0;
+}
+
+#timer {
+    width: 1fr;
+    height: 1;
+}
+
+#timer-label {
+    width: 5;
+    height: 1;
+    content-align-horizontal: right;
+    color: #9CB8A3;
+    text-style: bold;
 }
 
 #puzzle-card {
@@ -243,7 +256,7 @@ Button:disabled {
     height: auto;
 }
 
-#result-detail {
+#result-detail, #result-kinds {
     width: 100%;
     height: auto;
     color: #9CB8A3;
@@ -267,30 +280,6 @@ Button:disabled {
 
 #help-body {
     color: #DEF4E5;
-}
-
-.title-accent {
-    color: #7BD88F;
-    text-style: bold;
-}
-
-.dim-text {
-    color: #78997F;
-}
-
-.good-text {
-    color: #7BD88F;
-    text-style: bold;
-}
-
-.bad-text {
-    color: #F07178;
-    text-style: bold;
-}
-
-.gold-text {
-    color: #E0CD97;
-    text-style: bold;
 }
 
 #accuracy-bar {

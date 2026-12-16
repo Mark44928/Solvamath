@@ -43,3 +43,20 @@ def test_repl_persists_theme_and_skips(tmp_path: Path, monkeypatch, capsys) -> N
     assert "unknown theme: nope" in out
     assert "answer: 3" in out
     assert store.settings.theme == "bluney"
+
+
+def test_repl_skip_on_target_shows_expression(tmp_path: Path, monkeypatch, capsys) -> None:
+    # Target puzzles keep the expression in .solution (their .answer is
+    # empty); skip used to print "answer: " with nothing after it.
+    target = Puzzle(
+        "target", "Make 24", "Use 4, 6, 6, 8 exactly once to make 24",
+        "", "hint", "6 * 6 - 8 - 4 = 24", (4, 6, 6, 8), 24,
+    )
+    store = Store(tmp_path / "state.json")
+    answers = iter(["skip", "quit"])
+    monkeypatch.setattr(cli, "make_puzzle", lambda _rng, _difficulty: target)
+    monkeypatch.setattr("builtins.input", lambda _prompt="": next(answers))
+
+    assert cli.run_repl(store) == 0
+    out = capsys.readouterr().out
+    assert "answer: 6 * 6 - 8 - 4 = 24" in out

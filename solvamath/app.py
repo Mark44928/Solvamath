@@ -6,7 +6,7 @@ from textual import events
 from textual.app import App
 
 from .game import Game
-from .screens import GameScreen, MenuScreen
+from .screens import NARROW_WIDTH, GameScreen, MenuScreen
 from .storage import Store
 from .theme import Palette, get_palette, next_theme
 
@@ -34,7 +34,11 @@ class SolvamathApp(App[None]):
         self.push_screen(MenuScreen(auto_start=self.start_mode))
 
     def on_resize(self, event: events.Resize) -> None:
-        self.screen.set_class(event.size.width < 64, "narrow")
+        # Guard: a resize can arrive before the first screen is mounted, and
+        # App.screen raises on an empty stack. Screens adopt the class on
+        # mount via ThemedScreen.paint_palette, so skipping is safe.
+        if self.screen_stack:
+            self.screen.set_class(event.size.width < NARROW_WIDTH, "narrow")
 
     def start_game(self, mode: str) -> None:
         self.switch_screen(GameScreen(Game(mode, self.store.settings.difficulty, self.seed)))
